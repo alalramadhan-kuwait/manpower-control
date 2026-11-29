@@ -2,13 +2,13 @@
 // in More. Each groups pages that used to stand alone; a tab is kept in the address (?tab=, ?sub= for a second level,
 // ?section= for Shutdowns because the tracker uses ?tab= itself). Only what the role may use is shown, and the
 // database enforces it too.
-import { lazy, useEffect, useState, type ReactNode } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { UserProfile } from '@/data/types';
 import { countPendingApprovals } from '@/data/approvals';
-import { cx } from '@/ui/components';
+import { Spinner, cx } from '@/ui/components';
 import { t } from '@/i18n';
-import { Workspace } from '@/ui/workspace';
+import { InWorkspace, Workspace } from '@/ui/workspace';
 
 // each screen is downloaded when it is first opened (the app opens on Today without the rest)
 const RequestsPage = lazy(() => import('@/features/requests/RequestsPage'));
@@ -27,6 +27,7 @@ const MaintenancePage = lazy(() => import('@/features/maintenance/MaintenancePag
 const ShutdownListPage = lazy(() => import('@/features/shutdown/ShutdownListPage'));
 const FoLevelsPage = lazy(() => import('@/features/shutdown/FoLevelsPage'));
 const UnitLogPage = lazy(() => import('@/features/unitlog/UnitLogPage'));
+const UnitHome = lazy(() => import('@/features/unit/UnitHome'));
 const LeavePlanPage = lazy(() => import('@/features/leave/LeavePlanPage'));
 const PvPage = lazy(() => import('@/features/pv/PvPage'));
 const VacationPlanPage = lazy(() => import('@/features/vacation/VacationPlanPage'));
@@ -71,17 +72,31 @@ export function ManpowerWorkspace({ profile }: { profile: UserProfile }) {
     { key: 'leave', label: 'Leave', el: <SubTabs tabs={[{ key: 'annual', label: 'Annual plan', el: <LeavePlanPage /> }, { key: 'next', label: 'Plan next year', el: <VacationPlanPage profile={profile} /> }, { key: 'pv', label: 'PV cycles', el: <PvPage isHead={head(profile)} /> }]} /> }]} />;
 }
 
-/** Shutdowns (28 Oct 2026): Live (the running shutdown's tracker, its own ?tab=), every shutdown (each opens its own
- *  page), the Unit log (shift log, trains, lab from the e-mailed PDFs; 25 Nov 2026) and Unit status. FO levels moved to Data quality (an old ?section=fo address goes there). */
+/** Unit (29 Nov 2026, was Shutdowns): the home page of six cards; each card opens its page (?section=), with a back link
+ *  to the home instead of a row of tabs (owner: "a smart navigation menu"). Every older ?section= address still opens
+ *  the same page. FO levels moved to Data quality (an old ?section=fo address goes there). */
 export function ShutdownsWorkspace({ profile }: { profile: UserProfile }) {
   const [params] = useSearchParams();
-  if (params.get('section') === 'fo') return <Navigate to="/data-quality?tab=fo-levels" replace />;
-  return <Workspace title="Shutdowns" param="section" tabs={[
-    { key: 'progress', label: 'Live', el: <TrackerPage profile={profile} /> },
-    { key: 'plans', label: 'Shutdowns', el: <ShutdownListPage /> },
-    { key: 'log', label: 'Unit log', el: <UnitLogPage isHead={head(profile)} /> },
-    { key: 'modes', label: 'Unit status', el: <UnitStatusPage profile={profile} /> },
-    { key: 'maintenance', label: 'Maintenance', el: <MaintenancePage profile={profile} /> }]} />;
+  const section = params.get('section');
+  if (section === 'fo') return <Navigate to="/data-quality?tab=fo-levels" replace />;
+  const pages: Record<string, ReactNode> = {
+    progress: <TrackerPage profile={profile} />,
+    plans: <ShutdownListPage />,
+    log: <UnitLogPage isHead={head(profile)} />,
+    modes: <UnitStatusPage profile={profile} />,
+    maintenance: <MaintenancePage profile={profile} />,
+  };
+  const page = section ? pages[section] : null;
+  return (
+    <Suspense fallback={<Spinner />}>
+      {page ? (
+        <div>
+          <Link to="/shutdowns" className="mb-2 inline-flex min-h-10 items-center text-[15px] font-semibold text-brand-700">‹ Unit</Link>
+          <InWorkspace.Provider value>{page}</InWorkspace.Provider>
+        </div>
+      ) : <UnitHome />}
+    </Suspense>
+  );
 }
 
 export function DataQualityWorkspace({ profile }: { profile: UserProfile }) {

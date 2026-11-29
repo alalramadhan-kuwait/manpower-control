@@ -15,13 +15,13 @@ import { SidePanel } from '@/features/side/SidePanel';
 import { ROLE_LABEL } from '@/features/auth/useSession';
 import type { UserProfile } from '@/data/types';
 
-// the bottom bar (27 Oct 2026): Manpower holds Requests, Employees, Controllers and Leave plan; Shutdowns holds the
-// tracker, the plans, Unit status and FO levels; the Controllers calendar is a switch inside Calendar
+// the bottom bar (27 Oct 2026): Manpower holds Requests, Employees, Controllers and Leave plan; Unit (29 Nov 2026, was
+// Shutdowns) is a home of six cards: Unit log, maintenance, Unit status, Live tracker, Shutdowns, Actions; the Controllers calendar is a switch inside Calendar
 const tabs = [
   { to: '/', label: 'Today', icon: Home },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/manpower', label: 'Manpower', icon: Users },
-  { to: '/shutdowns', label: 'Shutdowns', icon: HardHat },
+  { to: '/shutdowns', label: 'Unit', icon: HardHat },
   { to: '/more', label: 'More', icon: MoreHorizontal }
 ];
 
@@ -48,7 +48,7 @@ export function Shell({ profile, children }: { profile: UserProfile; children: R
   const q = new URLSearchParams(search);
   const view = q.get('view');
   const onEntry = pathname === '/manpower' && (q.get('tab') ?? 'requests') === 'requests' && (view === 'entry' || (!view && !isHead));
-  const onTracker = pathname.startsWith('/progress') || (pathname === '/shutdowns' && (q.get('section') ?? 'progress') === 'progress');
+  const onTracker = pathname.startsWith('/progress') || (pathname === '/shutdowns' && q.get('section') === 'progress');
   const wide = WIDE.some((re) => re.test(pathname + search));
   return (
     <div className="flex min-h-full flex-col print:block">

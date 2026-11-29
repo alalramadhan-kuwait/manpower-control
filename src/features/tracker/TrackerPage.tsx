@@ -63,7 +63,7 @@ export default function TrackerPage({ profile }: { profile: UserProfile }) {
   const asked: Tab = sheetTab ? lastTab : raw in MAIN ? raw : 'today';
   // one interface for every role: the Section Head's tools (Timing, Sequence, Map) are views only the Section Head sees
   const tab: Tab = !isHead0 && HEAD_VIEWS.includes(asked) ? MAIN[asked] : asked;
-  const setTab = (t: Tab) => { if (t !== 'report' && t !== 'admin') setLastTab(t); setSearch(t === 'today' ? {} : { tab: t }, { replace: true }); };
+  const setTab = (t: Tab) => { if (t !== 'report' && t !== 'admin') setLastTab(t); setSearch((prev) => { const n = new URLSearchParams(); const s = prev.get('section'); if (s) n.set('section', s); if (t !== 'today') n.set('tab', t); return n; }, { replace: true }); };
   const closeSheetTab = () => setTab(lastTab);
   const [trackers, setTrackers] = useState<Tracker[] | null>(null);
   const [data, setData] = useState<TrackerData | null>(null);

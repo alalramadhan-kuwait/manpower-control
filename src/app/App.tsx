@@ -131,7 +131,7 @@ function MainApp() {
 function VisitRecorder() {
   const { pathname, search } = useLocation();
   const q = new URLSearchParams(search);
-  const tab = pathname === '/shutdowns' ? `section=${q.get('section') ?? 'progress'}` : q.get('tab') ? `tab=${q.get('tab')}` : '';
+  const tab = pathname === '/shutdowns' ? `section=${q.get('section') ?? 'home'}` : q.get('tab') ? `tab=${q.get('tab')}` : '';
   useEffect(() => { recordVisit(`${pathname}${tab ? `?${tab}` : ''}`); }, [pathname, tab]);
   return null;
 }
