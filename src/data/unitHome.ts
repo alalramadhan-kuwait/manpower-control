@@ -6,6 +6,8 @@ import { scheduleStatus } from '@/core/logbook/schedule';
 import { emailTime, titleCase } from '@/core/logbook/staff';
 import { byShiftDesc, type StoredLog } from '@/core/logbook/view';
 import { unitsOn } from '@/core/modes';
+import { homeCounts } from '@/core/unit/actions';
+import { fetchActions } from './actions';
 import { liveCard, nextShutdown, productStates, trainSummary, type LiveCard, type NextDown, type SpecState, type TrainSummary } from '@/core/unit/home';
 import { fetchOperationPlan } from './modes';
 import { fetchDownEvents, fetchStartupSteps } from './sdPage';
@@ -19,6 +21,7 @@ export interface UnitHome {
   live: LiveCard;
   next: NextDown | null;
   followUps: number;
+  actions: { overdue: number; today: number; waiting: number } | null;
 }
 
 async function latestLog(): Promise<StoredLog | null> {
@@ -32,6 +35,7 @@ export async function fetchUnitHome(today: string): Promise<UnitHome> {
   const [log, lib, lab, schedule, plan, events, trackers] = await Promise.all([
     latestLog(), fetchLimits(), fetchLabSamples(10), fetchSchedule(), fetchOperationPlan(), fetchDownEvents(), fetchTrackers().catch(() => []),
   ]);
+  const actions = await fetchActions().then((l) => homeCounts(l, today)).catch(() => null);
   let logPart: UnitHome['log'] = null;
   if (log) {
     const checks = checksOf({ log, controller: null, lab, limits: lib.limits, matches: lib.matches, overrides: [], before: [] });
@@ -58,5 +62,6 @@ export async function fetchUnitHome(today: string): Promise<UnitHome> {
     live: liveCard(t, steps, today, ho, Date.now()),
     next: nextShutdown(events.map((e) => ({ title: e.title, unit: e.unit, start: e.start, end: e.end, tentative: e.tentative })), today),
     followUps,
+    actions,
   };
 }

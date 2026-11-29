@@ -44,9 +44,17 @@ export default function UnitHome() {
           </div>
         ) : <p className="text-[14px] text-slate-500">No shutdown planned</p>)}
       </Card>
-      <Card to={null} edge="border-l-slate-300" title="Actions" sub={null}>
-        <p className="text-[13px] text-slate-500">Action tracker: next step.</p>
-      </Card>
+      <div className={cx('rounded-2xl border border-l-4 border-slate-200 bg-white', d?.actions?.overdue ? 'border-l-red-500' : d?.actions?.today ? 'border-l-amber-400' : 'border-l-slate-300')}>
+        <Link to={to('actions')} className="block px-3 pt-2.5 active:bg-slate-50">
+          <div className="mb-1.5 flex items-baseline gap-2"><span className="flex-1 text-[16px] font-bold text-brand-800">Actions</span><span className="text-lg font-bold text-brand-800">›</span></div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Tile label="Overdue" value={d?.actions ? d.actions.overdue : '…'} tone={d?.actions?.overdue ? 'red' : 'grey'} />
+            <Tile label="Due today" value={d?.actions ? d.actions.today : '…'} tone="grey" />
+            <Tile label="Waiting" value={d?.actions ? d.actions.waiting : '…'} tone="grey" />
+          </div>
+        </Link>
+        <Link to={`${to('actions')}&add=1`} className="m-3 mt-2 flex min-h-11 items-center justify-center rounded-xl bg-brand-800 text-[15px] font-bold text-white">+ Add action</Link>
+      </div>
     </div>
   );
 }

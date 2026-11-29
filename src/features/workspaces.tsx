@@ -28,6 +28,7 @@ const ShutdownListPage = lazy(() => import('@/features/shutdown/ShutdownListPage
 const FoLevelsPage = lazy(() => import('@/features/shutdown/FoLevelsPage'));
 const UnitLogPage = lazy(() => import('@/features/unitlog/UnitLogPage'));
 const UnitHome = lazy(() => import('@/features/unit/UnitHome'));
+const ActionsPage = lazy(() => import('@/features/unit/ActionsPage'));
 const LeavePlanPage = lazy(() => import('@/features/leave/LeavePlanPage'));
 const PvPage = lazy(() => import('@/features/pv/PvPage'));
 const VacationPlanPage = lazy(() => import('@/features/vacation/VacationPlanPage'));
@@ -85,6 +86,7 @@ export function ShutdownsWorkspace({ profile }: { profile: UserProfile }) {
     log: <UnitLogPage isHead={head(profile)} />,
     modes: <UnitStatusPage profile={profile} />,
     maintenance: <MaintenancePage profile={profile} />,
+    actions: <ActionsPage />,
   };
   const page = section ? pages[section] : null;
   return (
