@@ -22,11 +22,14 @@ export interface UnitHome {
   next: NextDown | null;
   followUps: number;
   actions: { overdue: number; today: number; waiting: number } | null;
+  lastReceived: string | null;
 }
 
+let lastReceived: string | null = null;
 async function latestLog(): Promise<StoredLog | null> {
   const { data, error } = await supabase.from('unit_shift_logs').select(`${LOG_COLS},source_file`).eq('kind', 'ards').order('log_date', { ascending: false }).order('log_no', { ascending: false }).limit(6);
   if (error) throw error;
+  lastReceived = (data as LogRow[]).reduce<string | null>((m, r) => (r.received_at && (!m || r.received_at > m) ? r.received_at : m), null);
   const logs = (data as (LogRow & { source_file: string | null })[]).map((r) => ({ ...toLog(r), emailedAt: emailTime(r.source_file) }));
   return byShiftDesc(logs)[0] ?? null;
 }
@@ -63,5 +66,6 @@ export async function fetchUnitHome(today: string): Promise<UnitHome> {
     next: nextShutdown(events.map((e) => ({ title: e.title, unit: e.unit, start: e.start, end: e.end, tentative: e.tentative })), today),
     followUps,
     actions,
+    lastReceived,
   };
 }

@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { emailDelay, emailState } from '@/core/logbook/staff';
+import { staleSince } from '@/core/unit/stale';
 import { fetchUnitHome, type UnitHome as Home } from '@/data/unitHome';
 import { ErrorBox, cx } from '@/ui/components';
 import { localToday, shortDate } from '@/ui/leave';
@@ -21,6 +22,7 @@ export default function UnitHome() {
   return (
     <div className="space-y-2.5 lg:max-w-3xl">
       <h1 className="text-xl font-semibold text-brand-800">Unit</h1>
+      <StaleLine last={d?.lastReceived ?? null} />
       <LogCard d={d} />
       <Card to={to('maintenance')} edge="border-l-slate-300" title="Preventive maintenance" sub={d ? (d.followUps ? `${d.followUps} follow-up${d.followUps === 1 ? '' : 's'} open` : 'no follow-ups open') : null}>
         <p className="text-[13px] text-slate-500">PM list not loaded yet: due this month, overdue and handed over will show here.</p>
@@ -111,5 +113,16 @@ function LogCard({ d }: { d: Home | null }) {
         </div>}
       </>}
     </Card>
+  );
+}
+
+/** Red line when nothing has come from the Mac's export for 9 hours (owner, 11 Dec 2026). */
+export function StaleLine({ last }: { last: string | null }) {
+  const s = staleSince(last);
+  if (!s) return null;
+  return (
+    <p role="alert" className="rounded-xl bg-red-600 px-3 py-2 text-[14px] font-semibold text-white">
+      No log received since {s.since} ({s.hours} h). Check that the Mac is on and Outlook is open.
+    </p>
   );
 }

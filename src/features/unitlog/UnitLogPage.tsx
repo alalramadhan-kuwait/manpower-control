@@ -10,6 +10,7 @@ import { dueFor, overdueByPoint, scheduleStatus, type ScheduleItem } from '@/cor
 import type { Override } from '@/core/logbook/board';
 import Overview from './Overview';
 import ShiftCrew from './ShiftCrew';
+import { StaleLine } from '@/features/unit/UnitHome';
 import { limitBand, limitForLab, limitForReading, limitState, type Limit, type LimitMatch, type LimitState } from '@/core/logbook/limits';
 import {
   byShiftDesc, eventsIn, followUps, isSkin, kuwaitParts, labDays, labTrend, readingBy, samplePoint, samplesOn, sameShift, skinGrid, trendOf,
@@ -86,6 +87,7 @@ export default function UnitLogPage({ isHead = false }: { isHead?: boolean }) {
             className={cx('min-h-11 flex-1 rounded-lg text-[15px] font-medium', tab === x.key ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600')}>{x.label}</button>
         ))}
       </div>
+      <StaleLine last={last} />
       {tab === 'lab' ? <LabView samples={lab} schedule={schedule} /> : !ards.length ? <EmptyState title="No shift log yet" body="Logs arrive after the 6:50, 14:50 and 22:50 e-mail export on the Mac." /> : (
         <>
           <Picker label={<><b>{shiftName(ards[i])}</b><div className="text-[12.5px] text-slate-500">{ards[i].crew ?? '?'} Shift · Log #{ards[i].logNo}{tab === 'overview' ? ' · mode not set (Normal limits)' : ''}</div></>}
