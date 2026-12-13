@@ -23,7 +23,10 @@ import { CREWS } from '@/core/roster';
 import { ShutdownToday } from './ShutdownToday';
 import { TrackerTodayCard } from '@/features/tracker/TrackerTodayCard';
 import { useLiveRefresh } from '@/data/live';
-import { countPendingApprovals } from '@/data/approvals';
+import { fetchTodayUnit, type TodayUnit } from '@/data/todayUnit';
+import { shiftOrder } from '@/core/unit/today';
+import { StaleLine } from '@/features/unit/UnitHome';
+import { ProductsCard, RemarksCard, UnitCard, VerdictLine } from './TodayUnit';
 
 const weekday = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long' });
 
@@ -96,6 +99,9 @@ export default function DayOverviewPage() {
   // Controller cover planning around this date (VR suggestion / "Additional Controller required")
   const needs = useMemo(() => (inputs ? coverageNeeds(addDaysIso(date, -40), addDaysIso(date, 40), inputs.people, inputs.absencesAll, inputs.assignments, inputs.rules) : []), [date, inputs]);
   const needFor = (crew: string) => needs.find((n) => n.kind === 'crew' && n.crew === crew && n.start <= date && date <= n.end);
+  // the unit part (owner, 13 Dec 2026: "how is the unit running" first): the latest log, only for today
+  const [unit, setUnit] = useState<TodayUnit | null>(null);
+  useEffect(() => { if (date !== today) return; let live = true; fetchTodayUnit().then((u) => live && setUnit(u)).catch(() => live && setUnit(null)); return () => { live = false; }; }, [date, today, tick]);
   const tcPending = inputs?.people.filter((p) => p.role === 'field_operator' && p.takeCharge !== 'yes').length ?? 0;
 
   return (
@@ -136,9 +142,11 @@ export default function DayOverviewPage() {
       {error ? <ErrorBox error={error} /> : !result ? <Spinner /> : (
         <>
           {moved && <p role="status" className="mb-3 rounded-xl bg-slate-100 px-3 py-2 text-sm text-slate-700">{t('That page has moved. Everything is now under Today, Calendar, Manpower, Shutdowns and More.')}</p>}
-          <OverallBanner result={result} />
-          <WaitingRow />
+          {date === today ? <VerdictLine u={unit} crews={result.finalStatus === 'red' ? 'short' : result.finalStatus === null ? 'pending' : 'safe'} /> : <OverallBanner result={result} />}
+          {date === today && unit && <><StaleLine last={unit.lastReceived} /><UnitCard u={unit} /></>}
+          <ShiftCards result={result} leave={leave} date={date} today={today} needFor={needFor} />
           <TodaySummary result={result} date={date} today={today} />
+          {date === today && unit && <><ProductsCard rows={unit.products} /><RemarksCard u={unit} /></>}
           <EventsCard date={date} events={info?.date === date ? info.events : []} />
           {tcPending > 0 && (
             <Link to="/data-quality?tab=take-charge" className="mb-3 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700 ring-1 ring-slate-300">
@@ -146,7 +154,6 @@ export default function DayOverviewPage() {
               <span><span className="font-semibold">{tcPending} Take-Charge to confirm</span> · Field not final <span className="font-semibold text-brand-700">›</span></span>
             </Link>
           )}
-          <ShiftBoard result={result} leave={leave} date={date} needFor={needFor} />
           {inputs && <ShutdownToday date={date} people={inputs.people} leave={leave} tick={tick} />}
           <AwayToday result={result} leave={leave} />
           {(() => { const n = new Set(inputs?.absences.filter((a) => a.lapsed && a.oracle !== 'rejected' && a.start <= date && date <= a.end).map((a) => a.employeeId)).size;
@@ -507,8 +514,6 @@ export const SHIFT_CLS = {
   A: { head: 'bg-orange-300 text-orange-950', body: 'bg-orange-50/70', line: 'border-orange-300' },
   N: { head: 'bg-indigo-300 text-indigo-950', body: 'bg-indigo-50/70', line: 'border-indigo-300' }
 } as const;
-const SHIFT_PILL = { M: 'bg-amber-500 text-white', A: 'bg-orange-600 text-white', N: 'bg-indigo-600 text-white' } as const;
-const nth = (duty: string) => (duty.endsWith('1') ? '1st' : '2nd');
 const nb = (name: string) => name.replace(/-/g, '‑');
 
 /** Who is in charge of a crew today: the counted cover, the Acting Controller or the crew Controller. */
@@ -520,82 +525,52 @@ function inCharge(c: CrewDay): { name: string | null; note: string } {
   return { name: x?.name ?? null, note: '' };
 }
 
-/** The shifts of the day side by side (Morning | Afternoon | Night): who is in charge, the Panel and Field names, the
- *  day duty in the morning, and the crew's result. The full "who counts" detail opens under it. */
-function ShiftBoard({ result, leave, date, needFor }: { result: DayResult; leave: Map<string, OnLeave>; date: string; needFor: (crew: string) => CoverageNeed | undefined }) {
-  const [open, setOpen] = useState(false);
-  // two shifts at a time, so the names have room: Morning | Afternoon, then › Afternoon | Night
-  const [at, setAt] = useState(0);
-  const working = result.crews.filter((c) => c.working);
-  if (!working.length) return null;
-  const from = Math.min(at, Math.max(0, working.length - 2)), shown = working.slice(from, from + 2);
-  const last = Math.max(0, working.length - 2);
+const STARTS: Record<string, string> = { M: '06:00', A: '14:00', N: '22:00' };
+const kwNowHM = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(11, 16);
+/** Today's shifts as cards (owner, 13 Dec 2026): the crew on now or coming on large, the next two smaller; in charge,
+ *  Panel and Field against the minimum, and the result. A card opens its crew card (names, absent, covers). */
+function ShiftCards({ result, leave, date, today, needFor }: { result: DayResult; leave: Map<string, OnLeave>; date: string; today: string; needFor: (crew: string) => CoverageNeed | undefined }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const now = date === today ? kwNowHM() : null;
+  const list = shiftOrder(result.crews.filter((c) => c.working), now);
+  if (!list.length) return null;
   return (
-    <section className="mb-2">
-      {working.length > 2 && (
-        <div className="mb-1.5 flex items-center gap-1.5">
-          <button type="button" aria-label="Earlier shifts" disabled={from === 0} onClick={() => setAt(from - 1)} className="flex h-8 w-9 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-slate-300 disabled:opacity-35"><ChevronLeft className="h-4 w-4" /></button>
-          <div className="flex flex-1 justify-center gap-1.5">
-            {working.map((c, i) => { const on = i >= from && i < from + 2;
-              return <button key={c.crew} type="button" onClick={() => setAt(Math.min(i, last))} className={cx('rounded-full px-2.5 py-0.5 text-[12px] font-bold', on ? SHIFT_PILL[c.state as 'M' | 'A' | 'N'] : 'bg-white text-slate-600 ring-1 ring-slate-200')}>{c.shift}</button>; })}
-          </div>
-          <button type="button" aria-label="Later shifts" disabled={from >= last} onClick={() => setAt(from + 1)} className="flex h-8 w-9 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-slate-300 disabled:opacity-35"><ChevronRight className="h-4 w-4" /></button>
-        </div>
-      )}
-      <div className="grid overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
-        {shown.map((c, i) => <ShiftColumn key={c.crew} c={c} first={i === 0} result={result} leave={leave} date={date} need={needFor(c.crew)} />)}
-      </div>
-      <button type="button" onClick={() => setOpen(!open)} className="mt-1 flex min-h-8 w-full items-center justify-center gap-1 rounded-xl text-xs font-medium text-brand-700">
-        {open ? <>Hide who counts <ChevronUp className="h-4 w-4" /></> : <>Who counts · details <ChevronDown className="h-4 w-4" /></>}
-      </button>
-      {open && <div className="mt-1 space-y-3">{working.map((c) => <div key={c.crew} id={`crew-${c.crew}`} className="scroll-mt-20"><CrewCard crew={c} leave={leave} date={date} need={needFor(c.crew)} /></div>)}</div>}
+    <section id="shifts" className="mb-2 scroll-mt-20 space-y-2">
+      {list.map(({ crew: c, label }, i) => {
+        const big = i === 0 && !!label;
+        const who = inCharge(c);
+        const head = label === 'now' ? (now! >= STARTS[c.state] ? 'On now' : 'Coming on') : label === 'next' ? 'Next' : label === 'then' ? 'Then' : '';
+        const final = c.finalStatus;
+        const st = final === 'green' ? ['✓ Safe', 'text-green-700'] : final === 'amber' ? ['No buffer', 'text-amber-800'] : final === 'red' ? ['✕ Shortage', 'text-red-700'] : ['To confirm', 'text-slate-600'];
+        const tile = (l: string, pos: PositionResult) => (
+          <div className={cx('rounded-lg px-2 py-1', pos.count < pos.min ? 'bg-red-50' : 'bg-green-50')}>
+            <span className="block text-[11px] font-bold text-slate-500">{l}</span>
+            <b className={cx('whitespace-nowrap leading-tight', big ? 'text-[20px]' : 'text-[16px]', pos.count < pos.min ? 'text-red-700' : 'text-green-700')}>{pos.count} / {pos.min}</b>
+          </div>);
+        return (
+          <div key={c.crew}>
+            <button type="button" aria-expanded={open === c.crew} onClick={() => setOpen(open === c.crew ? null : c.crew)}
+              className={cx('block w-full rounded-2xl bg-white px-3 py-2 text-left', big ? 'ring-2 ring-brand-800' : 'ring-1 ring-slate-300')}>
+              <div className="flex items-baseline gap-2">
+                <span className={cx('flex-1 text-[11.5px] font-extrabold uppercase tracking-wide', big ? 'text-brand-800' : 'text-slate-600')}>{head ? `${head} · ` : ''}{c.shift} {STARTS[c.state] ?? ''}</span>
+                <b className={cx('text-[13px]', st[1])}>{st[0]}</b>
+              </div>
+              <div className="mt-1 flex items-center gap-2.5">
+                <span className={cx('inline-flex shrink-0 items-center justify-center rounded-full font-extrabold text-white', big ? 'h-8 w-8 text-[14px]' : 'h-7 w-7 text-[12px]', CREW_IDENTITY[c.crew].bg)}>{c.crew}</span>
+                <span className="min-w-0 flex-1">
+                  {who.name ? <b className={cx('block truncate text-brand-800', big ? 'text-[16px]' : 'text-[14.5px]')}>{nb(who.name)}</b> : <b className="block text-[13px] text-status-red">No Controller</b>}
+                  <span className="block truncate text-[12px] text-slate-500">in charge{who.note ? ` · ${who.note}` : ''}</span>
+                </span>
+                <span className={cx('grid shrink-0 grid-cols-2 gap-1.5', big ? 'w-[170px]' : 'w-[150px]')}>{tile('Panel', c.panel)}{tile('Field', c.field)}</span>
+              </div>
+            </button>
+            {open === c.crew && <div id={`crew-${c.crew}`} className="mt-1.5 scroll-mt-20"><CrewCard crew={c} leave={leave} date={date} need={needFor(c.crew)} /></div>}
+          </div>);
+      })}
     </section>
   );
 }
 
-function ShiftColumn({ c, first, result, leave, date, need }: { c: CrewDay; first: boolean; result: DayResult; leave: Map<string, OnLeave>; date: string; need?: CoverageNeed }) {
-  const cls = SHIFT_CLS[c.state as 'M' | 'A' | 'N'] ?? SHIFT_CLS.M;
-  const who = inCharge(c);
-  const ctlNotes = notesFor(c, 'controller', leave, date, need).filter((n) => !/^(Acting|Cover):/.test(n.text));
-  const names = (xs: MpPerson[]) => [...xs].filter((p) => !p.dayDuty).sort(bySeniority);
-  const panel = names(c.panel.counted), field = names(c.field.counted).filter((p) => !panel.includes(p));
-  const morning = c.state === 'M' ? result.dayDuty : [];
-  const final = c.finalStatus;
-  const Group = ({ label, pos, people, notes }: { label: string; pos: PositionResult; people: MpPerson[]; notes: Note[] }) => (
-    <div className="mt-1.5">
-      <b className={cx('text-[13px]', pos.count < pos.min && 'text-status-red')}>{label} {people.length}</b>
-      {people.map((p) => <Link key={p.id} to={`/employees/${p.id}`} className="block truncate text-slate-800">{nb(p.name)}</Link>)}
-      {notes.map((n) => <span key={n.text} className={cx('mt-0.5 block rounded px-1 text-[11px] font-medium leading-tight', NOTE_CLS[n.tone])}>{n.text}</span>)}
-    </div>
-  );
-  return (
-    <div className={cx('min-w-0 overflow-hidden text-[13px] leading-[1.55]', cls.body, !first && 'border-l-2 border-white')}>
-      <div className={cx('flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-[12px] font-extrabold uppercase', cls.head)}>
-        <span className={cx('inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[10px] text-white', CREW_IDENTITY[c.crew].bg)}>{c.crew}</span><span>{c.shift}</span>
-        <span className="ml-auto rounded bg-white/80 px-1.5 text-[11px] normal-case">{nth(c.duty)}</span>
-      </div>
-      <div className="px-2.5 pb-2.5 pt-1.5">
-        {who.name ? <b className="block truncate text-[14px] font-extrabold text-brand-800">{nb(who.name)}</b> : <b className="block text-[12px] text-status-red">No Controller</b>}
-        <span className="block truncate text-[12px] text-slate-500">in charge{who.note ? ` · ${who.note}` : ''}</span>
-        {ctlNotes.map((n) => n.to ? <Link key={n.text} to={n.to} className={cx('mt-0.5 block rounded px-1 text-[11px] font-medium leading-tight', NOTE_CLS[n.tone])}>{n.text} · {n.link} ›</Link>
-          : <span key={n.text} className={cx('mt-0.5 block rounded px-1 text-[11px] font-medium leading-tight', NOTE_CLS[n.tone])}>{n.text}</span>)}
-        <Group label="Panel" pos={c.panel} people={panel} notes={notesFor(c, 'panel', leave, date)} />
-        <Group label="Field" pos={c.field} people={field} notes={notesFor(c, 'field', leave, date)} />
-        {morning.length > 0 && (
-          <div className={cx('mt-1.5 border-t border-dashed pt-1', cls.line)}>
-            <b className="text-[13px]">Day duty</b> <span className="text-[12px] text-slate-500">Sun–Thu</span>
-            {[...morning].sort((a, b) => bySeniority(a.person, b.person)).map((s) => { const l = leave.get(s.person.id);
-              return <Link key={s.person.id} to={`/employees/${s.person.id}`} className="block truncate text-slate-800">{nb(s.person.name)}{s.absence ? <span className="block text-[11px] text-slate-500">{l?.typeShort ?? s.absence.typeShort ?? 'Leave'}</span> : !s.working ? <span className="block text-[11px] text-slate-500">off today</span> : null}</Link>; })}
-          </div>
-        )}
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {final ? <span className={cx('rounded-md px-1.5 text-[10px] font-bold', final === 'green' ? 'bg-green-100 text-green-800' : final === 'amber' ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-800')}>{STATUS_HINT[final] === 'Safe' ? 'OK' : STATUS_HINT[final]}</span> : null}
-          {c.pending.map((k) => <span key={k} className="rounded-md bg-slate-200 px-1.5 text-[10px] font-bold text-slate-700">{k === 'coverage_required' ? 'Cover needed' : 'Data to confirm'}</span>)}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** Everyone away today, by crew: the leave type and the day they are back (tap a name for the profile). */
 function AwayToday({ result, leave }: { result: DayResult; leave: Map<string, OnLeave> }) {
@@ -668,25 +643,3 @@ function OffToday({ result, date }: { result: DayResult; leave: Map<string, OnLe
   );
 }
 
-/** What waits for the person's decision or entry, one line each, into the Requests views. */
-function WaitingRow() {
-  const [n, setN] = useState<number | null>(null);
-  useEffect(() => {
-    const load = () => countPendingApprovals().then(setN).catch(() => setN(0));
-    load(); window.addEventListener('requests-changed', load);
-    return () => window.removeEventListener('requests-changed', load);
-  }, []);
-  const items = [
-    { to: '/manpower?tab=requests&view=approvals', label: t('Approvals'), n, tone: n ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600' },
-    { to: '/manpower?tab=requests&view=leave', label: t('Leave to approve'), n: null, tone: 'bg-slate-100 text-slate-600' },
-    { to: '/manpower?tab=requests&view=moves', label: t('Shift moves'), n: null, tone: 'bg-slate-100 text-slate-600' }];
-  return (
-    <div className="no-scrollbar mb-3 -mx-1 flex gap-1.5 overflow-x-auto px-1">
-      {items.map((x) => (
-        <Link key={x.to} to={x.to} className={cx('flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold', x.tone)}>
-          {x.n !== null && <span className="tabular-nums">{x.n ?? '…'}</span>}{x.label} ›
-        </Link>
-      ))}
-    </div>
-  );
-}
