@@ -6,6 +6,8 @@ import type { St } from '@/core/logbook/board';
 import type { TodayUnit } from '@/data/todayUnit';
 import type { ProductRow } from '@/core/unit/today';
 import { cx } from '@/ui/components';
+import { freshness } from '@/core/unit/fresh';
+import { FreshNote } from '@/features/unit/FreshNote';
 
 const LOG = '/shutdowns?section=log';
 const VAL: Record<St, string> = { bad: 'text-red-700', off: 'text-amber-800', chk: 'text-slate-600', grey: 'text-slate-400', ok: 'text-slate-900' };
@@ -29,13 +31,17 @@ export function VerdictLine({ u, crews }: { u: TodayUnit | null; crews: 'safe' |
 
 export function UnitCard({ u }: { u: TodayUnit }) {
   const l = u.log;
+  const f = freshness(l, Date.now());
   return (
-    <section className="mb-2 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-slate-200">
+    <section className={cx('mb-2 rounded-2xl bg-white px-3 py-2.5', f ? cx('border-2 border-dashed', f.late ? 'border-red-500' : 'border-amber-500') : 'ring-1 ring-slate-200')}>
       <Link to={LOG} className="flex items-baseline gap-2">
         <span className="text-[17px] font-bold text-brand-800">Unit</span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-slate-500">Latest log · {day(l.date)} {l.shift ?? ''} · {l.crew ?? '?'}{l.emailedAt ? ` · e-mailed ${l.emailedAt.slice(11, 16)}` : ''}</span>
+        {f ? <span className={cx('min-w-0 flex-1 truncate text-[12.5px] font-bold', f.late ? 'text-red-700' : 'text-amber-800')}>{day(l.date)} {l.shift ?? ''} · not the latest shift</span>
+          : <span className="min-w-0 flex-1 truncate text-[12.5px] text-slate-500">Latest log · {day(l.date)} {l.shift ?? ''} · {l.crew ?? '?'}{l.emailedAt ? ` · e-mailed ${l.emailedAt.slice(11, 16)}` : ''}</span>}
         <span className="text-lg font-bold text-brand-800">›</span>
       </Link>
+      {f && <FreshNote f={f} className="mt-1.5" />}
+      <div className={cx(f && 'opacity-55')}>
       <div className="mt-1 flex text-[11.5px] font-extrabold text-slate-500"><span className="flex-1" /><span className="w-[74px] text-right">TR-1</span><span className="w-[74px] text-right">TR-2</span><span className="w-10" /></div>
       {u.grid.map((r) => (
         <div key={r.key} className="flex min-h-[30px] items-center border-t border-slate-100 text-[14px]">
@@ -47,6 +53,7 @@ export function UnitCard({ u }: { u: TodayUnit }) {
           <span className="w-10 ps-1.5 text-[11.5px] text-slate-500">{r.unit}</span>
         </div>
       ))}
+      </div>
       {u.overrides.map((o) => (
         <Link key={o.id} to={LOG} className="mt-1.5 block rounded-lg bg-red-50 px-2.5 py-1.5 text-[13.5px] font-bold text-red-700">● Override · {o.train} {o.item}</Link>
       ))}

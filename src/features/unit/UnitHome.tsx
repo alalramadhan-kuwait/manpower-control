@@ -5,6 +5,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { emailDelay, emailState } from '@/core/logbook/staff';
 import { staleSince } from '@/core/unit/stale';
+import { freshness } from '@/core/unit/fresh';
+import { FreshNote } from './FreshNote';
 import { fetchUnitHome, type UnitHome as Home } from '@/data/unitHome';
 import { ErrorBox, cx } from '@/ui/components';
 import { localToday, shortDate } from '@/ui/leave';
@@ -92,6 +94,7 @@ function LogCard({ d }: { d: Home | null }) {
     <Card to={to('log')} edge={!l ? 'border-l-slate-300' : red ? 'border-l-red-500' : 'border-l-green-500'} title="Unit log"
       sub={l ? `${new Date(`${l.log.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })} · ${l.log.shift ?? ''} · ${l.log.crew ?? '?'} crew` : d ? 'no log yet' : null}>
       {l && <>
+        {(() => { const f = freshness(l.log, Date.now()); return f ? <FreshNote f={f} className="mb-1.5" /> : null; })()}
         <p className="mb-1.5 text-[12.5px] text-slate-500">
           {l.log.emailedAt && <span className={cx('font-semibold', st === 'very_late' ? 'text-red-700' : st === 'late' ? 'text-amber-700' : 'text-green-700')}>e-mailed {l.log.emailedAt.slice(11, 16)}</span>}
           {l.controller && <> · Controller {l.controller}</>}
